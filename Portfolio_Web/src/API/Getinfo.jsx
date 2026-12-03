@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
 import {
   AlertTriangle,
   Building2,
@@ -89,7 +87,6 @@ function Getinfo() {
         if (!silent) {
           setGetdata([]);
         }
-        toast.error("Failed to fetch contact messages.");
       } finally {
         setIsLoading(false);
         setIsRefreshing(false);
@@ -158,12 +155,11 @@ function Getinfo() {
     try {
       await navigator.clipboard.writeText(email);
       setCopiedEmail(email);
-      toast.success("Email copied to clipboard");
       setTimeout(() => {
         setCopiedEmail((prev) => (prev === email ? null : prev));
       }, 1800);
     } catch {
-      toast.error("Could not copy email");
+      // Clipboard write unavailable
     }
   };
 
@@ -177,7 +173,6 @@ function Getinfo() {
       );
 
       if (response.ok) {
-        toast.success("Inquiry deleted successfully.");
         setGetdata((prev) =>
           prev.filter((item) =>
             deleteTarget._id
@@ -193,12 +188,9 @@ function Getinfo() {
           setSelectedMessage(null);
         }
         setDeleteTarget(null);
-      } else {
-        toast.error("Failed to delete inquiry.");
       }
     } catch (err) {
       console.error("Delete failed", err);
-      toast.error("Error deleting inquiry.");
     } finally {
       setIsDeleting(false);
     }
@@ -230,7 +222,6 @@ function Getinfo() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    toast.success("Exported inquiries to CSV");
   };
 
   const kpiItems = [
@@ -267,20 +258,6 @@ function Getinfo() {
 
   return (
     <div className="min-h-screen bg-slate-50/90 py-6 px-4 sm:px-6 lg:px-8 mt-16">
-      <ToastContainer
-        position="top-right"
-        autoClose={3000}
-        hideProgressBar={false}
-        newestOnTop
-        closeOnClick
-        rtl={false}
-        pauseOnFocusLoss
-        draggable
-        pauseOnHover
-        theme="light"
-        className="!mt-20 !z-[9999]"
-      />
-
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Page Header with Inline Compact KPI Bar */}
         <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-4 border-b border-slate-200">

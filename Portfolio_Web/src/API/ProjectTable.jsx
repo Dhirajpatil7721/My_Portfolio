@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import Projectadd from "./Projectadd";
 import ProjectUpdate from "./ProjectUpdate";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
 import {
   AlertTriangle,
   ExternalLink,
@@ -63,7 +61,6 @@ const ProjectTable = () => {
         if (!silent) {
           setProjects([]);
         }
-        toast.error("Failed to fetch projects.");
       } finally {
         setLoading(false);
         setIsRefreshing(false);
@@ -96,7 +93,6 @@ const ProjectTable = () => {
       await axios.delete(
         `${API_BASE_URL}/project/title/${encodeURIComponent(deleteTarget.title)}`
       );
-      toast.success("Project deleted successfully.");
       if (
         inspectProject &&
         ((deleteTarget._id && inspectProject._id === deleteTarget._id) ||
@@ -108,7 +104,6 @@ const ProjectTable = () => {
       await fetchProjects({ silent: true });
     } catch (error) {
       console.error("Error deleting project:", error);
-      toast.error("Failed to delete project.");
     } finally {
       setIsDeleting(false);
     }
@@ -172,20 +167,6 @@ const ProjectTable = () => {
 
   return (
     <div className="min-h-screen bg-slate-50/90 py-6 px-4 sm:px-6 lg:px-8 mt-16">
-      <ToastContainer
-        position="top-right"
-        autoClose={3000}
-        hideProgressBar={false}
-        newestOnTop
-        closeOnClick
-        rtl={false}
-        pauseOnFocusLoss
-        draggable
-        pauseOnHover
-        theme="light"
-        className="!mt-20 !z-[9999]"
-      />
-
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Page Header with Inline Compact KPI Bar */}
         <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-4 border-b border-slate-200">

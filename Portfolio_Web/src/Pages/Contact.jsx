@@ -15,8 +15,6 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { FaLinkedinIn, FaGithub, FaInstagram } from "react-icons/fa";
-import { ToastContainer, toast } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
 import axios from "axios";
 
 const SUBJECT_OPTIONS = [
@@ -83,10 +81,12 @@ function Contact() {
   const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
   const [error, setError] = useState({ name: "" });
   const [submitting, setSubmitting] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState(null);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
 
+    if (submitStatus) setSubmitStatus(null);
     if (e.target.name === "name") {
       setError((prev) => ({ ...prev, name: "" }));
     }
@@ -104,11 +104,15 @@ function Contact() {
     }
 
     setError({ name: "" });
+    setSubmitStatus(null);
     setSubmitting(true);
 
     try {
       await axios.post(`${API_BASE_URL}/contact`, formData);
-      toast.success(`${formData.name} Message Sent Successfully!`);
+      setSubmitStatus({
+        type: "success",
+        text: `${formData.name}, your message was sent successfully!`,
+      });
       setFormData({
         name: "",
         email: "",
@@ -117,7 +121,10 @@ function Contact() {
         message: "",
       });
     } catch (err) {
-      toast.error("Failed to send message. Try again!");
+      setSubmitStatus({
+        type: "error",
+        text: "Failed to send message. Try again!",
+      });
       console.error("Error submitting form:", err.response?.data || err.message);
     } finally {
       setSubmitting(false);
@@ -177,20 +184,6 @@ function Contact() {
       </div>
 
       <div className="max-w-6xl mx-auto relative z-10">
-        <ToastContainer
-          className="!mt-20"
-          position="top-right"
-          autoClose={2000}
-          theme="colored"
-          hideProgressBar={false}
-          newestOnTop
-          closeOnClick
-          rtl={false}
-          pauseOnFocusLoss
-          draggable
-          pauseOnHover
-        />
-
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: -16 }}
@@ -481,6 +474,19 @@ function Contact() {
                   <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-0.5 transition-transform" />
                 </motion.button>
               </div>
+
+              {submitStatus && (
+                <p
+                  role="status"
+                  className={`text-xs sm:text-sm font-medium text-center px-3 py-2 rounded-xl border ${
+                    submitStatus.type === "success"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-red-50 text-red-600 border-red-200"
+                  }`}
+                >
+                  {submitStatus.text}
+                </p>
+              )}
 
               {/* Reply time note */}
               <p className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">

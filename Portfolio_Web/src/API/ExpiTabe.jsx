@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import ExpiAdd from "../API/ExpiAdd";
 import ExpiUpdate from "../API/ExpiUpdate";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
 import {
   AlertTriangle,
   Briefcase,
@@ -68,9 +66,6 @@ const ExpiTabe = () => {
         setLastUpdated(new Date());
       } catch (err) {
         setError(err.message || "Failed to load work experience.");
-        if (silent) {
-          toast.error("Failed to refresh experiences.");
-        }
       } finally {
         setLoading(false);
         setIsRefreshing(false);
@@ -117,10 +112,8 @@ const ExpiTabe = () => {
         setInspectExperience(null);
       }
       setDeleteTarget(null);
-      toast.success("Experience deleted successfully.");
     } catch (err) {
       console.error("Error deleting experience by company:", err);
-      toast.error("Failed to delete experience.");
     } finally {
       setIsDeleting(false);
     }
@@ -128,7 +121,6 @@ const ExpiTabe = () => {
 
   const handleAddExperience = (newExperience) => {
     setExperienceData((prev) => [...prev, newExperience]);
-    toast.success("Experience added successfully.");
   };
 
   const handleUpdateClick = (exp) => {
@@ -143,7 +135,6 @@ const ExpiTabe = () => {
     setInspectExperience((prev) =>
       prev && prev._id === updatedExp._id ? updatedExp : prev
     );
-    toast.success("Experience updated successfully.");
   };
 
   const filteredData = useMemo(() => {
@@ -209,20 +200,6 @@ const ExpiTabe = () => {
 
   return (
     <div className="min-h-screen bg-slate-50/90 py-6 px-4 sm:px-6 lg:px-8 mt-16">
-      <ToastContainer
-        position="top-right"
-        autoClose={3000}
-        hideProgressBar={false}
-        newestOnTop
-        closeOnClick
-        rtl={false}
-        pauseOnFocusLoss
-        draggable
-        pauseOnHover
-        theme="light"
-        className="!mt-20 !z-[9999]"
-      />
-
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Page Header with Inline Compact KPI Bar */}
         <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 pb-4 border-b border-slate-200">
