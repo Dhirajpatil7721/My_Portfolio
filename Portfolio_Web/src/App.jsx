@@ -1,4 +1,3 @@
-import './App.css'
 import Nav from './Components/Nav'
 import Footer from './Components/Footer'
 import Home from './Pages/Home'

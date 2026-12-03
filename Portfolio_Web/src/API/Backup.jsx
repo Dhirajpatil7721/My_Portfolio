@@ -40,6 +40,15 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function getApiErrorMessage(err, fallback) {
+  return (
+    err?.response?.data?.message ||
+    err?.response?.data?.error ||
+    err?.message ||
+    fallback
+  );
+}
+
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -81,6 +90,7 @@ export default function Backup() {
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [confirmDeletePdfInline, setConfirmDeletePdfInline] = useState(false);
+  const [resumeError, setResumeError] = useState("");
 
   const [confirmAction, setConfirmAction] = useState(null);
   const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
@@ -172,6 +182,7 @@ export default function Backup() {
       }
 
       setLoadingPreview(true);
+      setResumeError("");
       try {
         const res = await axios.get(`${API_BASE_URL}/resume`, {
           responseType: "blob",
@@ -180,9 +191,14 @@ export default function Backup() {
         const pdfBlob = new Blob([res.data], { type: "application/pdf" });
         objectUrl = URL.createObjectURL(pdfBlob);
         setPdfPreviewUrl(objectUrl);
-      } catch {
+      } catch (err) {
         if (!active) return;
         setPdfPreviewUrl(null);
+        setResumeError(
+          err?.response?.data?.message ||
+            err?.message ||
+            "Failed to load PDF preview from backend."
+        );
       } finally {
         if (active) setLoadingPreview(false);
       }
@@ -198,6 +214,12 @@ export default function Backup() {
     };
   }, [isResumeModalOpen, resumeMeta, API_BASE_URL]);
 
+  const closeResumeModal = useCallback(() => {
+    setIsResumeModalOpen(false);
+    setConfirmDeletePdfInline(false);
+    setResumeError("");
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key !== "Escape") return;
@@ -207,8 +229,7 @@ export default function Backup() {
       } else if (confirmAction && !restoring) {
         setConfirmAction(null);
       } else if (isResumeModalOpen && !uploadingPdf) {
-        setIsResumeModalOpen(false);
-        setConfirmDeletePdfInline(false);
+        closeResumeModal();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -220,6 +241,7 @@ export default function Backup() {
     restoring,
     isResumeModalOpen,
     uploadingPdf,
+    closeResumeModal,
   ]);
 
   const totalRecords =
@@ -528,13 +550,16 @@ export default function Backup() {
 
   const handleUploadPdfFile = async (file) => {
     if (!file) return;
+    setResumeError("");
     if (
       file.type !== "application/pdf" &&
       !file.name.toLowerCase().endsWith(".pdf")
     ) {
+      setResumeError("Only PDF files are allowed.");
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
+      setResumeError("File size exceeds the 10 MB limit.");
       return;
     }
 
@@ -550,9 +575,14 @@ export default function Backup() {
       if (res.data?.success) {
         setResumeMeta(res.data.resume);
         setConfirmDeletePdfInline(false);
+      } else {
+        setResumeError(res.data?.message || "Failed to upload PDF.");
       }
     } catch (err) {
       console.error("Resume upload failed:", err);
+      setResumeError(
+        getApiErrorMessage(err, "Failed to upload PDF to backend database.")
+      );
     } finally {
       setUploadingPdf(false);
     }
@@ -562,6 +592,7 @@ export default function Backup() {
     if (!resumeMeta) {
       return;
     }
+    setResumeError("");
     try {
       const res = await axios.get(`${API_BASE_URL}/resume`, {
         responseType: "blob",
@@ -570,10 +601,14 @@ export default function Backup() {
       triggerDownload(res.data, filename, "application/pdf");
     } catch (err) {
       console.error("Could not download PDF from backend:", err);
+      setResumeError(
+        getApiErrorMessage(err, "Could not download PDF from backend.")
+      );
     }
   };
 
   const executeDeleteDbPdf = async () => {
+    setResumeError("");
     try {
       await axios.delete(`${API_BASE_URL}/resume`);
       setResumeMeta(null);
@@ -581,6 +616,9 @@ export default function Backup() {
       setConfirmDeletePdfInline(false);
     } catch (err) {
       console.error("Failed to remove database resume:", err);
+      setResumeError(
+        getApiErrorMessage(err, "Failed to remove database resume.")
+      );
     }
   };
 
@@ -643,7 +681,10 @@ export default function Backup() {
           <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
             <button
               type="button"
-              onClick={() => setIsResumeModalOpen(true)}
+              onClick={() => {
+                setResumeError("");
+                setIsResumeModalOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-900 hover:text-white border border-slate-200 hover:border-slate-900 rounded-lg transition-colors cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5" />
@@ -858,8 +899,7 @@ export default function Backup() {
           <div
             onClick={() => {
               if (!uploadingPdf) {
-                setIsResumeModalOpen(false);
-                setConfirmDeletePdfInline(false);
+                closeResumeModal();
               }
             }}
             className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
@@ -899,10 +939,7 @@ export default function Backup() {
               <button
                 type="button"
                 disabled={uploadingPdf}
-                onClick={() => {
-                  setIsResumeModalOpen(false);
-                  setConfirmDeletePdfInline(false);
-                }}
+                onClick={closeResumeModal}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                 title="Close"
               >
@@ -997,6 +1034,17 @@ export default function Backup() {
                   className="hidden"
                 />
               </label>
+
+              {/* Error Message */}
+              {resumeError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-600"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                  <span className="break-words">{resumeError}</span>
+                </div>
+              )}
 
               {/* Inline Delete Confirmation */}
               {resumeMeta && confirmDeletePdfInline && (
