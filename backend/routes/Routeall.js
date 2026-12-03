@@ -1,5 +1,5 @@
 const express = require("express");
-const { Contact, Experience, Project } = require("../models/Model"); // Assuming all models are exported from Model.js
+const { Contact, Experience, Project, Resume } = require("../models/Model"); // Assuming all models are exported from Model.js
 const {
   calculateExperienceDuration,
   calculateTotalExperience,
@@ -300,6 +300,141 @@ router.delete("/project/:id", async (req, res) => {
 });
 
 
+const MAX_RESUME_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const extractRawBuffer = (data) => {
+  if (!data) return null;
+  if (Buffer.isBuffer(data)) return data;
+  if (data.buffer) return Buffer.from(data.buffer);
+  return Buffer.from(data);
+};
+
+const buildResumePayload = (item = {}) => {
+  const rawBase64 = typeof item.dataBase64 === "string" ? item.dataBase64 : "";
+  const cleanBase64 = rawBase64.replace(/^data:application\/pdf;base64,/i, "").trim();
+  if (!cleanBase64) {
+    return { error: "PDF file data is required" };
+  }
+
+  const buffer = Buffer.from(cleanBase64, "base64");
+  if (!buffer.length) {
+    return { error: "Uploaded PDF file is empty" };
+  }
+  if (buffer.length > MAX_RESUME_BYTES) {
+    return { error: "PDF file exceeds 10 MB limit" };
+  }
+  if (buffer.subarray(0, 4).toString("ascii") !== "%PDF") {
+    return { error: "Invalid PDF file" };
+  }
+
+  const rawName = typeof item.filename === "string" ? item.filename.trim() : "";
+  const filename = rawName ? rawName : "Dhiraj_Patil_Resume.pdf";
+
+  return {
+    payload: {
+      filename,
+      mimeType: "application/pdf",
+      size: buffer.length,
+      data: buffer,
+    },
+  };
+};
+
+/* ------------------------- RESUME PDF ROUTES ------------------------- */
+
+// GET: Resume metadata (without binary data)
+router.get("/resume/meta", async (req, res) => {
+  try {
+    const resume = await Resume.findOne().select("-data").lean();
+    if (!resume) {
+      return res.status(200).json({ success: true, exists: false, resume: null });
+    }
+    res.status(200).json({
+      success: true,
+      exists: true,
+      resume: {
+        filename: resume.filename,
+        mimeType: resume.mimeType,
+        size: resume.size,
+        updatedAt: resume.updatedAt,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Failed to fetch resume metadata", error: err.message });
+  }
+});
+
+// GET: Download stored resume PDF from DB
+router.get("/resume", async (req, res) => {
+  try {
+    const resume = await Resume.findOne().lean();
+    const buffer = extractRawBuffer(resume?.data);
+    if (!resume || !buffer) {
+      return res.status(404).json({ success: false, message: "No resume stored in database" });
+    }
+
+    const rawFilename = (resume.filename || "Dhiraj_Patil_Resume.pdf").replace(/[\r\n"]/g, "");
+    const asciiFilename = rawFilename.replace(/[^\x20-\x7E]/g, "_") || "Dhiraj_Patil_Resume.pdf";
+    const encodedFilename = encodeURIComponent(rawFilename);
+    const disposition = req.query.view === "1" ? "inline" : "attachment";
+    res.setHeader("Content-Type", resume.mimeType || "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `${disposition}; filename="${asciiFilename}"; filename*=UTF-8''${encodedFilename}`
+    );
+    res.setHeader("X-Resume-Filename", encodedFilename);
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition, X-Resume-Filename");
+    res.status(200).send(buffer);
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Failed to fetch resume", error: err.message });
+  }
+});
+
+// POST: Upload/replace resume PDF in DB (stores only one document)
+router.post("/resume", async (req, res) => {
+  try {
+    const { payload, error } = buildResumePayload(req.body);
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
+    }
+
+    const existing = await Resume.find().lean();
+    try {
+      await Resume.deleteMany({});
+      const saved = await Resume.create(payload);
+      res.status(200).json({
+        success: true,
+        message: "Resume PDF saved to database",
+        resume: {
+          filename: saved.filename,
+          mimeType: saved.mimeType,
+          size: saved.size,
+          updatedAt: saved.updatedAt,
+        },
+      });
+    } catch (writeErr) {
+      if (existing.length > 0) {
+        await Resume.deleteMany({});
+        await Resume.insertMany(existing);
+      }
+      throw writeErr;
+    }
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Failed to save resume", error: err.message });
+  }
+});
+
+// DELETE: Remove stored resume PDF from DB
+router.delete("/resume", async (req, res) => {
+  try {
+    await Resume.deleteMany({});
+    res.status(200).json({ success: true, message: "Database resume removed" });
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Failed to delete resume", error: err.message });
+  }
+});
+
+
 /* ------------------------- BACKUP & RESTORE ROUTES ------------------------- */
 
 const buildContactPayload = (item = {}) => ({
@@ -320,13 +455,14 @@ const buildProjectPayload = (item = {}) => ({
   ios: typeof item.ios === "string" ? item.ios : "",
 });
 
-// GET: Export entire backend database as JSON
+// GET: Export entire backend database as JSON (including resume PDF if stored)
 router.get("/backup", async (req, res) => {
   try {
-    const [contacts, rawExperiences, projects] = await Promise.all([
+    const [contacts, rawExperiences, projects, resumeDoc] = await Promise.all([
       Contact.find().lean(),
       Experience.find().lean(),
       Project.find().lean(),
+      Resume.findOne().lean(),
     ]);
 
     const experiences = rawExperiences.map((obj) => {
@@ -341,6 +477,18 @@ router.get("/backup", async (req, res) => {
       return obj;
     });
 
+    const resumeBuffer = extractRawBuffer(resumeDoc?.data);
+    const resume =
+      resumeDoc && resumeBuffer
+        ? {
+            filename: resumeDoc.filename,
+            mimeType: resumeDoc.mimeType || "application/pdf",
+            size: resumeDoc.size || resumeBuffer.length,
+            dataBase64: resumeBuffer.toString("base64"),
+            updatedAt: resumeDoc.updatedAt,
+          }
+        : null;
+
     res.status(200).json({
       success: true,
       exportedAt: new Date().toISOString(),
@@ -349,10 +497,12 @@ router.get("/backup", async (req, res) => {
         contacts: contacts.length,
         experiences: experiences.length,
         projects: projects.length,
+        resume: resume ? 1 : 0,
       },
       contacts,
       experiences,
       projects,
+      resume,
     });
   } catch (err) {
     res.status(500).json({ success: false, message: "Backup export failed", error: err.message });
@@ -362,7 +512,7 @@ router.get("/backup", async (req, res) => {
 // POST: Replace backend collections with uploaded backup JSON
 router.post("/backup/restore", async (req, res) => {
   try {
-    const { contacts, experiences, projects, sections } = req.body || {};
+    const { contacts, experiences, projects, resume, sections } = req.body || {};
 
     const replaceContacts =
       Array.isArray(contacts) && (!sections || sections.contacts !== false);
@@ -370,11 +520,13 @@ router.post("/backup/restore", async (req, res) => {
       Array.isArray(experiences) && (!sections || sections.experiences !== false);
     const replaceProjects =
       Array.isArray(projects) && (!sections || sections.projects !== false);
+    const replaceResume =
+      resume !== undefined && (!sections || sections.resume !== false);
 
-    if (!replaceContacts && !replaceExperiences && !replaceProjects) {
+    if (!replaceContacts && !replaceExperiences && !replaceProjects && !replaceResume) {
       return res.status(400).json({
         success: false,
-        message: "No valid backup arrays provided to restore.",
+        message: "No valid backup data provided to restore.",
       });
     }
 
@@ -429,11 +581,24 @@ router.post("/backup/restore", async (req, res) => {
       }
     }
 
+    let preparedResume = null;
+    if (replaceResume && resume !== null) {
+      const { payload, error } = buildResumePayload(resume);
+      if (error) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid resume PDF in backup: ${error}`,
+        });
+      }
+      preparedResume = payload;
+    }
+
     // Snapshot existing data so we can restore if an insert fails
     const snapshots = {};
     if (replaceContacts) snapshots.contacts = await Contact.find().lean();
     if (replaceExperiences) snapshots.experiences = await Experience.find().lean();
     if (replaceProjects) snapshots.projects = await Project.find().lean();
+    if (replaceResume) snapshots.resume = await Resume.find().lean();
 
     try {
       if (replaceContacts) {
@@ -454,6 +619,12 @@ router.post("/backup/restore", async (req, res) => {
           await Project.insertMany(preparedProjects);
         }
       }
+      if (replaceResume) {
+        await Resume.deleteMany({});
+        if (preparedResume) {
+          await Resume.create(preparedResume);
+        }
+      }
     } catch (writeErr) {
       // Best-effort rollback
       if (snapshots.contacts) {
@@ -468,6 +639,10 @@ router.post("/backup/restore", async (req, res) => {
         await Project.deleteMany({});
         if (snapshots.projects.length > 0) await Project.insertMany(snapshots.projects);
       }
+      if (snapshots.resume) {
+        await Resume.deleteMany({});
+        if (snapshots.resume.length > 0) await Resume.insertMany(snapshots.resume);
+      }
       throw writeErr;
     }
 
@@ -478,6 +653,7 @@ router.post("/backup/restore", async (req, res) => {
         contacts: replaceContacts ? preparedContacts.length : undefined,
         experiences: replaceExperiences ? preparedExperiences.length : undefined,
         projects: replaceProjects ? preparedProjects.length : undefined,
+        resume: replaceResume ? (preparedResume ? 1 : 0) : undefined,
       },
     });
   } catch (err) {

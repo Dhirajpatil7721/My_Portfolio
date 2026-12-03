@@ -29,8 +29,19 @@ const projectSchema = new mongoose.Schema({
   ios: { type: String },
 });
 
+const resumeSchema = new mongoose.Schema(
+  {
+    filename: { type: String, required: true, trim: true },
+    mimeType: { type: String, default: "application/pdf" },
+    size: { type: Number, default: 0 },
+    data: { type: Buffer, required: true },
+  },
+  { timestamps: true }
+);
+
 const Contact = mongoose.model("Contact", contactSchema);
 const Experience = mongoose.model("Experience", experienceSchema);
 const Project = mongoose.model("Project", projectSchema);
+const Resume = mongoose.model("Resume", resumeSchema);
 
-module.exports = { Contact, Experience, Project };
+module.exports = { Contact, Experience, Project, Resume };

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
 import video from '../assets/Bgvideo/bgvideo2.mp4';
 import Dhiraj_Patil from '../../public/Dhiraj_Patil.pdf';
@@ -6,8 +7,61 @@ import dhiraj from '../assets/dhiraj3.jpeg';
 import { useTotalExperience } from '../hooks/useTotalExperience';
 import TechStackSection from '../Components/TechStackSection';
 
+function triggerFileDownload(url, filename) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 export default function Home() {
   const totalExperienceText = useTotalExperience();
+  const [downloadingResume, setDownloadingResume] = useState(false);
+  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+
+  const handleDownloadResume = async () => {
+    if (downloadingResume) return;
+    setDownloadingResume(true);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/resume`, {
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      const contentType = response.headers.get("content-type") || "";
+      if (response.ok && contentType.includes("application/pdf")) {
+        const blob = await response.blob();
+        if (blob.size > 0) {
+          const rawHeader = response.headers.get("x-resume-filename");
+          let dbFilename = "Dhiraj_Patil_Resume.pdf";
+          if (rawHeader) {
+            try {
+              dbFilename = decodeURIComponent(rawHeader);
+            } catch {
+              dbFilename = rawHeader;
+            }
+          }
+          const objectUrl = URL.createObjectURL(blob);
+          triggerFileDownload(objectUrl, dbFilename);
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+          return;
+        }
+      }
+    } catch {
+      // Fall back to static frontend resume if DB or network is unavailable
+    } finally {
+      clearTimeout(timeoutId);
+      setDownloadingResume(false);
+    }
+
+    triggerFileDownload(Dhiraj_Patil, "Dhiraj_Patil_Resume.pdf");
+  };
 
   return (
     <div className="w-full min-h-screen flex flex-col bg-white overflow-x-hidden">
@@ -72,17 +126,18 @@ export default function Home() {
               transition={{ duration: 0.8, delay: 0.6 }}
               className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2 sm:pt-3"
             >
-              <motion.a
+              <motion.button
+                type="button"
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
-                href={Dhiraj_Patil}
-                download="Dhiraj_Patil_Resume.pdf"
+                onClick={handleDownloadResume}
+                disabled={downloadingResume}
                 className="w-auto flex items-center justify-center gap-1.5 sm:gap-2 bg-gradient-to-r from-cyan-500 to-blue-600 text-white px-4 sm:px-5 py-2 sm:py-2.5 rounded-full text-xs sm:text-sm font-semibold 
-                         hover:from-cyan-600 hover:to-blue-700 transition-all duration-300 shadow-lg shadow-cyan-500/25 hover:shadow-cyan-500/40"
+                         hover:from-cyan-600 hover:to-blue-700 transition-all duration-300 shadow-lg shadow-cyan-500/25 hover:shadow-cyan-500/40 disabled:opacity-75"
               >
-                <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                Download Resume
-              </motion.a>
+                <Download className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${downloadingResume ? "animate-bounce" : ""}`} />
+                {downloadingResume ? "Downloading..." : "Download Resume"}
+              </motion.button>
 
               <motion.a
                 whileHover={{ scale: 1.05 }}

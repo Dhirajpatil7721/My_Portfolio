@@ -1,0 +1,5 @@
+# Portfolio & database backup exports
+portfolio-backup-*.json
+*-backup*.json
+*backup*.json
+backups/

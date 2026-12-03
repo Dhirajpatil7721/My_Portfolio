@@ -1,19 +1,16 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { toast, ToastContainer } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
 import {
-  FaDatabase,
-  FaDownload,
-  FaUpload,
-  FaSyncAlt,
-  FaEnvelope,
-  FaBriefcase,
-  FaProjectDiagram,
-  FaCheckCircle,
-  FaFileCode,
-  FaExclamationTriangle,
-} from "react-icons/fa";
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileCode2,
+  FileText,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 
 function stripMongoMeta(item) {
   if (!item || typeof item !== "object") return item;
@@ -23,8 +20,9 @@ function stripMongoMeta(item) {
   return rest;
 }
 
-function triggerDownload(content, filename) {
-  const blob = new Blob([content], { type: "application/json" });
+function triggerDownload(content, filename, mimeType = "application/json") {
+  const blob =
+    content instanceof Blob ? content : new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -35,12 +33,33 @@ function triggerDownload(content, filename) {
   URL.revokeObjectURL(url);
 }
 
+function formatBytes(bytes) {
+  if (!bytes || bytes <= 0) return "0 KB";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const commaIndex = result.indexOf(",");
+      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function Backup() {
   const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
   const [contacts, setContacts] = useState([]);
   const [experiences, setExperiences] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [resumeMeta, setResumeMeta] = useState(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
 
@@ -51,24 +70,63 @@ export default function Backup() {
     contacts: true,
     experiences: true,
     projects: true,
+    resume: true,
   });
   const [restoring, setRestoring] = useState(false);
+  const jsonInputRef = useRef(null);
+
+  const [isResumeModalOpen, setIsResumeModalOpen] = useState(false);
+  const [isPdfDragging, setIsPdfDragging] = useState(false);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [confirmDeletePdfInline, setConfirmDeletePdfInline] = useState(false);
+
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [isClearAllModalOpen, setIsClearAllModalOpen] = useState(false);
+  const [clearConfirmText, setClearConfirmText] = useState("");
+  const [clearingAll, setClearingAll] = useState(false);
 
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     try {
-      try {
-        const res = await axios.get(`${API_BASE_URL}/backup`);
-        if (res.data?.success) {
-          setContacts(res.data.contacts || []);
-          setExperiences(res.data.experiences || []);
-          setProjects(res.data.projects || []);
-          return;
+      const [backupRes, metaRes] = await Promise.allSettled([
+        axios.get(`${API_BASE_URL}/backup`),
+        axios.get(`${API_BASE_URL}/resume/meta`),
+      ]);
+
+      if (metaRes.status === "fulfilled" && metaRes.value.data?.success) {
+        setResumeMeta(
+          metaRes.value.data.exists ? metaRes.value.data.resume : null
+        );
+      } else {
+        setResumeMeta(null);
+      }
+
+      if (backupRes.status === "fulfilled" && backupRes.value.data?.success) {
+        setContacts(backupRes.value.data.contacts || []);
+        setExperiences(backupRes.value.data.experiences || []);
+        setProjects(backupRes.value.data.projects || []);
+        if (metaRes.status !== "fulfilled") {
+          const r = backupRes.value.data.resume;
+          setResumeMeta(
+            r
+              ? {
+                  filename: r.filename,
+                  size: r.size,
+                  updatedAt: r.updatedAt,
+                }
+              : null
+          );
         }
-      } catch (err) {
-        if (err?.response?.status !== 404) {
-          throw err;
-        }
+        return;
+      }
+
+      if (
+        backupRes.status === "rejected" &&
+        backupRes.reason?.response?.status !== 404
+      ) {
+        throw backupRes.reason;
       }
 
       const [contactRes, expRes, projectRes] = await Promise.allSettled([
@@ -77,32 +135,19 @@ export default function Backup() {
         axios.get(`${API_BASE_URL}/project`),
       ]);
 
-      let failedCount = 0;
-
       if (contactRes.status === "fulfilled") {
         setContacts(contactRes.value.data?.data || []);
-      } else {
-        failedCount += 1;
       }
 
       if (expRes.status === "fulfilled") {
         setExperiences(expRes.value.data?.data || expRes.value.data || []);
-      } else {
-        failedCount += 1;
       }
 
       if (projectRes.status === "fulfilled") {
         setProjects(projectRes.value.data?.data || []);
-      } else {
-        failedCount += 1;
-      }
-
-      if (failedCount > 0) {
-        toast.warn(`Loaded with ${failedCount} endpoint error(s).`);
       }
     } catch (error) {
       console.error("Backup fetch error:", error);
-      toast.error("Failed to load backend data.");
     } finally {
       setLoading(false);
     }
@@ -112,7 +157,73 @@ export default function Backup() {
     fetchAllData();
   }, [fetchAllData]);
 
-  const totalRecords = contacts.length + experiences.length + projects.length;
+  // Load PDF preview from backend API when Resume modal is open
+  useEffect(() => {
+    if (!isResumeModalOpen) return;
+
+    let active = true;
+    let objectUrl = null;
+
+    const loadPreview = async () => {
+      if (!resumeMeta) {
+        setPdfPreviewUrl(null);
+        setLoadingPreview(false);
+        return;
+      }
+
+      setLoadingPreview(true);
+      try {
+        const res = await axios.get(`${API_BASE_URL}/resume`, {
+          responseType: "blob",
+        });
+        if (!active) return;
+        const pdfBlob = new Blob([res.data], { type: "application/pdf" });
+        objectUrl = URL.createObjectURL(pdfBlob);
+        setPdfPreviewUrl(objectUrl);
+      } catch {
+        if (!active) return;
+        setPdfPreviewUrl(null);
+      } finally {
+        if (active) setLoadingPreview(false);
+      }
+    };
+
+    loadPreview();
+
+    return () => {
+      active = false;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [isResumeModalOpen, resumeMeta, API_BASE_URL]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key !== "Escape") return;
+      if (isClearAllModalOpen && !clearingAll) {
+        setIsClearAllModalOpen(false);
+        setClearConfirmText("");
+      } else if (confirmAction && !restoring) {
+        setConfirmAction(null);
+      } else if (isResumeModalOpen && !uploadingPdf) {
+        setIsResumeModalOpen(false);
+        setConfirmDeletePdfInline(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    isClearAllModalOpen,
+    clearingAll,
+    confirmAction,
+    restoring,
+    isResumeModalOpen,
+    uploadingPdf,
+  ]);
+
+  const totalRecords =
+    contacts.length + experiences.length + projects.length + (resumeMeta ? 1 : 0);
 
   const handleDownloadJson = async () => {
     setDownloading(true);
@@ -125,6 +236,7 @@ export default function Backup() {
           contacts: c = [],
           experiences: e = [],
           projects: p = [],
+          resume = null,
           exportedAt,
           version = 1,
           counts,
@@ -136,10 +248,12 @@ export default function Backup() {
             contacts: c.length,
             experiences: e.length,
             projects: p.length,
+            resume: resume ? 1 : 0,
           },
           contacts: c,
           experiences: e,
           projects: p,
+          resume,
         };
       } catch (err) {
         if (err?.response?.status !== 404) {
@@ -160,10 +274,12 @@ export default function Backup() {
             contacts: c.length,
             experiences: e.length,
             projects: p.length,
+            resume: 0,
           },
           contacts: c,
           experiences: e,
           projects: p,
+          resume: null,
         };
       }
 
@@ -171,10 +287,8 @@ export default function Backup() {
         JSON.stringify(payload, null, 2),
         `portfolio-backup-${dateStamp}.json`
       );
-      toast.success("Backend backup JSON downloaded!");
     } catch (error) {
       console.error("Backup download failed:", error);
-      toast.error("Failed to download backend backup.");
     } finally {
       setDownloading(false);
     }
@@ -191,27 +305,47 @@ export default function Backup() {
           typeof parsed !== "object" ||
           (!Array.isArray(parsed.contacts) &&
             !Array.isArray(parsed.experiences) &&
-            !Array.isArray(parsed.projects))
+            !Array.isArray(parsed.projects) &&
+            !parsed.resume)
         ) {
-          toast.error("Invalid backup JSON format.");
           return;
         }
         setImportData({
           contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
-          experiences: Array.isArray(parsed.experiences) ? parsed.experiences : [],
+          experiences: Array.isArray(parsed.experiences)
+            ? parsed.experiences
+            : [],
           projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+          resume:
+            parsed.resume && typeof parsed.resume === "object"
+              ? parsed.resume
+              : null,
         });
         setImportFileName(file.name);
-        toast.info("Backup JSON loaded. Click Upload & Replace to overwrite backend data.");
-      } catch {
-        toast.error("Failed to parse JSON file.");
+      } catch (err) {
+        console.error("Failed to parse JSON file:", err);
       }
     };
     reader.readAsText(file);
   };
 
+  const resetRestoreForm = useCallback(() => {
+    setImportData(null);
+    setImportFileName("");
+    setRestoreSections({
+      contacts: true,
+      experiences: true,
+      projects: true,
+      resume: true,
+    });
+    if (jsonInputRef.current) {
+      jsonInputRef.current.value = "";
+    }
+  }, []);
+
   const handleFileSelect = (e) => {
     processBackupFile(e.target.files?.[0]);
+    e.target.value = "";
   };
 
   const handleDrop = (e) => {
@@ -220,25 +354,31 @@ export default function Backup() {
     processBackupFile(e.dataTransfer.files?.[0]);
   };
 
-  const handleUploadAndReplace = async () => {
+  const requestUploadAndReplace = () => {
     if (!importData) return;
 
     const selectedNames = [
       restoreSections.contacts && "Contacts",
       restoreSections.experiences && "Experiences",
       restoreSections.projects && "Projects",
+      restoreSections.resume && importData.resume && "Resume PDF",
     ].filter(Boolean);
 
     if (selectedNames.length === 0) {
-      toast.warn("Select at least one section to upload.");
       return;
     }
 
-    const confirmed = window.confirm(
-      `This will replace all existing backend data in: ${selectedNames.join(", ")}. Continue?`
-    );
-    if (!confirmed) return;
+    setConfirmAction({
+      type: "restore",
+      title: "Replace backend data?",
+      description: `This will overwrite all existing database records in: ${selectedNames.join(", ")}.`,
+      confirmLabel: "Replace Data",
+    });
+  };
 
+  const executeUploadAndReplace = async () => {
+    if (!importData) return;
+    setConfirmAction(null);
     setRestoring(true);
     try {
       try {
@@ -246,23 +386,25 @@ export default function Backup() {
           contacts: importData.contacts,
           experiences: importData.experiences,
           projects: importData.projects,
-          sections: restoreSections,
+          resume: importData.resume,
+          sections: {
+            ...restoreSections,
+            resume: restoreSections.resume && Boolean(importData.resume),
+          },
         });
 
         if (res.data?.success) {
+          resetRestoreForm();
           await fetchAllData();
-          toast.success("Backend data replaced with uploaded backup JSON!");
           return;
         }
       } catch (err) {
         if (err?.response?.status !== 404) {
-          const msg = err?.response?.data?.message || "Failed to replace backend backup.";
-          toast.error(msg);
+          console.error("Failed to replace backend backup:", err);
           return;
         }
       }
 
-      // Fallback when remote server has not yet deployed /api/backup/restore
       if (restoreSections.contacts) {
         for (const existing of contacts) {
           if (existing?.email) {
@@ -306,176 +448,271 @@ export default function Backup() {
         }
       }
 
+      resetRestoreForm();
       await fetchAllData();
-      toast.success("Backend data replaced with uploaded backup JSON!");
     } catch (error) {
       console.error("Backup upload failed:", error);
-      toast.error("Error replacing backend data.");
     } finally {
       setRestoring(false);
     }
   };
 
-  const statCards = [
-    {
-      label: "Contact Messages",
-      value: contacts.length,
-      icon: FaEnvelope,
-      iconWrap: "bg-gradient-to-br from-blue-500 to-cyan-500 text-white shadow-blue-500/25",
-      accent: "from-blue-500 to-cyan-500",
-    },
-    {
-      label: "Work Experiences",
-      value: experiences.length,
-      icon: FaBriefcase,
-      iconWrap: "bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-emerald-500/25",
-      accent: "from-emerald-500 to-teal-500",
-    },
-    {
-      label: "Projects",
-      value: projects.length,
-      icon: FaProjectDiagram,
-      iconWrap: "bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-amber-500/25",
-      accent: "from-amber-500 to-orange-500",
-    },
-    {
-      label: "Total Records",
-      value: totalRecords,
-      icon: FaCheckCircle,
-      iconWrap: "bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-indigo-500/25",
-      accent: "from-indigo-500 to-purple-600",
-    },
-  ];
+  const executeClearAllData = async () => {
+    if (clearConfirmText.trim() !== "Delete") return;
+    setClearingAll(true);
+    try {
+      let clearedViaRestore = false;
+      try {
+        const res = await axios.post(`${API_BASE_URL}/backup/restore`, {
+          contacts: [],
+          experiences: [],
+          projects: [],
+          resume: null,
+          sections: {
+            contacts: true,
+            experiences: true,
+            projects: true,
+            resume: true,
+          },
+        });
+        if (res.data?.success) {
+          clearedViaRestore = true;
+        }
+      } catch (err) {
+        if (err?.response?.status !== 404) {
+          throw err;
+        }
+      }
+
+      if (!clearedViaRestore) {
+        for (const existing of contacts) {
+          if (existing?.email) {
+            await axios.delete(
+              `${API_BASE_URL}/contact/email/${encodeURIComponent(existing.email)}`
+            );
+          }
+        }
+        for (const existing of experiences) {
+          if (existing?._id) {
+            await axios.delete(`${API_BASE_URL}/experience/${existing._id}`);
+          } else if (existing?.company) {
+            await axios.delete(
+              `${API_BASE_URL}/experience/company/${encodeURIComponent(existing.company)}`
+            );
+          }
+        }
+        for (const existing of projects) {
+          if (existing?._id) {
+            await axios.delete(`${API_BASE_URL}/project/${existing._id}`);
+          } else if (existing?.title) {
+            await axios.delete(
+              `${API_BASE_URL}/project/title/${encodeURIComponent(existing.title)}`
+            );
+          }
+        }
+        if (resumeMeta) {
+          await axios.delete(`${API_BASE_URL}/resume`);
+        }
+      }
+
+      setIsClearAllModalOpen(false);
+      setClearConfirmText("");
+      resetRestoreForm();
+      await fetchAllData();
+    } catch (error) {
+      console.error("Clear all data failed:", error);
+    } finally {
+      setClearingAll(false);
+    }
+  };
+
+  const handleUploadPdfFile = async (file) => {
+    if (!file) return;
+    if (
+      file.type !== "application/pdf" &&
+      !file.name.toLowerCase().endsWith(".pdf")
+    ) {
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      return;
+    }
+
+    setUploadingPdf(true);
+    try {
+      const dataBase64 = await fileToBase64(file);
+      const res = await axios.post(`${API_BASE_URL}/resume`, {
+        filename: file.name,
+        mimeType: "application/pdf",
+        dataBase64,
+      });
+
+      if (res.data?.success) {
+        setResumeMeta(res.data.resume);
+        setConfirmDeletePdfInline(false);
+      }
+    } catch (err) {
+      console.error("Resume upload failed:", err);
+    } finally {
+      setUploadingPdf(false);
+    }
+  };
+
+  const handleDownloadActivePdf = async () => {
+    if (!resumeMeta) {
+      return;
+    }
+    try {
+      const res = await axios.get(`${API_BASE_URL}/resume`, {
+        responseType: "blob",
+      });
+      const filename = resumeMeta?.filename || "Dhiraj_Patil_Resume.pdf";
+      triggerDownload(res.data, filename, "application/pdf");
+    } catch (err) {
+      console.error("Could not download PDF from backend:", err);
+    }
+  };
+
+  const executeDeleteDbPdf = async () => {
+    try {
+      await axios.delete(`${API_BASE_URL}/resume`);
+      setResumeMeta(null);
+      setPdfPreviewUrl(null);
+      setConfirmDeletePdfInline(false);
+    } catch (err) {
+      console.error("Failed to remove database resume:", err);
+    }
+  };
 
   const sectionItems = [
-    { key: "contacts", label: "Contacts", count: importData?.contacts.length || 0 },
-    { key: "experiences", label: "Experiences", count: importData?.experiences.length || 0 },
-    { key: "projects", label: "Projects", count: importData?.projects.length || 0 },
+    {
+      key: "contacts",
+      label: "Contacts",
+      count: importData?.contacts.length || 0,
+    },
+    {
+      key: "experiences",
+      label: "Experiences",
+      count: importData?.experiences.length || 0,
+    },
+    {
+      key: "projects",
+      label: "Projects",
+      count: importData?.projects.length || 0,
+    },
+    ...(importData?.resume
+      ? [{ key: "resume", label: "Resume PDF", count: 1 }]
+      : []),
   ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/35 to-indigo-50/45 py-8 px-4 sm:px-6 lg:px-8 mt-16">
-      <ToastContainer
-        position="top-right"
-        autoClose={3000}
-        hideProgressBar={false}
-        newestOnTop
-        closeOnClick
-        rtl={false}
-        pauseOnFocusLoss
-        draggable
-        pauseOnHover
-        theme="colored"
-        className="!mt-20 !z-[9999]"
-      />
-
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-          <div className="flex items-center gap-4">
-            <div className="relative">
-              <div className="absolute inset-0 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 blur-md opacity-35" />
-              <div className="relative w-13 h-13 p-3.5 bg-gradient-to-br from-blue-600 via-indigo-600 to-cyan-500 rounded-2xl flex items-center justify-center shadow-lg">
-                <FaDatabase className="text-white text-xl" />
-              </div>
+    <div className="min-h-[calc(100vh-4rem)] bg-slate-50/90 py-5 px-4 sm:px-6 lg:px-8 mt-16 flex flex-col justify-center">
+      <div className="max-w-7xl w-full mx-auto space-y-4">
+        {/* Resume Strip */}
+        <div className="w-full text-left bg-white border border-slate-200/90 rounded-xl shadow-xs p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4" />
             </div>
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 bg-clip-text text-transparent">
-                Data Backup & Restore
-              </h1>
-              <p className="text-gray-500 text-sm mt-0.5">
-                Convert your entire backend into JSON or upload JSON to replace existing data
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-base font-semibold text-slate-900">
+                  Resume PDF
+                </h2>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                    resumeMeta
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200/80"
+                      : "bg-slate-100 text-slate-600 border-slate-200"
+                  }`}
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>{resumeMeta ? "Database Active" : "Not Uploaded"}</span>
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 truncate">
+                {loading
+                  ? "Checking backend database..."
+                  : resumeMeta
+                    ? `${resumeMeta.filename} · ${formatBytes(resumeMeta.size)} · Click Manage Resume to view, upload, or delete`
+                    : "No PDF stored in backend database yet · Click Manage Resume to upload"}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={fetchAllData}
-            disabled={loading}
-            className="inline-flex items-center gap-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-semibold py-2.5 px-5 rounded-xl shadow-sm hover:shadow-md transition-all duration-300 group disabled:opacity-60"
-          >
-            <FaSyncAlt
-              className={
-                loading
-                  ? "animate-spin"
-                  : "group-hover:rotate-180 transition-transform duration-500"
-              }
-            />
-            <span>Refresh Data</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setIsResumeModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-900 hover:text-white border border-slate-200 hover:border-slate-900 rounded-lg transition-colors cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Manage Resume</span>
+            </button>
+          </div>
         </div>
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          {statCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <div
-                key={card.label}
-                className="group relative overflow-hidden bg-white/90 backdrop-blur-sm p-5 rounded-2xl shadow-md hover:shadow-xl hover:-translate-y-0.5 border border-gray-100 transition-all duration-300"
-              >
-                <div className={`absolute top-0 left-0 right-0 h-1 bg-gradient-to-r ${card.accent}`} />
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-gray-500 text-xs font-semibold uppercase tracking-wider">
-                      {card.label}
-                    </p>
-                    <p className="text-3xl font-extrabold text-gray-900 mt-1">
-                      {card.value}
-                    </p>
-                  </div>
-                  <div
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg ${card.iconWrap} group-hover:scale-105 transition-transform`}
+        {/* Export & Restore Side-by-Side (Single-Screen Layout) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+          {/* Export JSON Card */}
+          <section className="bg-white border border-slate-200/90 rounded-xl shadow-xs p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200">
+                  <FileCode2 className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Export · JSON</span>
+                </span>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-xs font-medium text-slate-500 tabular-nums">
+                    {loading ? "Syncing..." : `${totalRecords} items ready`}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={loading || totalRecords === 0}
+                    onClick={() => {
+                      setClearConfirmText("");
+                      setIsClearAllModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-red-600 bg-red-50/70 hover:bg-red-100/80 border border-red-200 rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    <Icon className="text-lg" />
-                  </div>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear All Data</span>
+                  </button>
                 </div>
               </div>
-            );
-          })}
-        </div>
 
-        {/* Download & Upload Cards */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Download Card */}
-          <div className="relative overflow-hidden bg-white/95 backdrop-blur-sm rounded-3xl shadow-xl border border-gray-100 p-6 sm:p-8 flex flex-col justify-between">
-            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-blue-600 via-cyan-500 to-indigo-600" />
-            <div className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full bg-blue-500/10 blur-2xl" />
-
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-4">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-100">
-                  <FaFileCode className="text-xs" />
-                  <span>Export • JSON</span>
-                </span>
-                <span className="text-xs font-medium text-gray-400">
-                  {totalRecords} records ready
-                </span>
-              </div>
-
-              <h2 className="text-xl font-bold text-gray-900 mb-2 flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <FaDownload />
-                </span>
-                <span>Download Backup JSON</span>
+              <h2 className="text-base font-semibold text-slate-900 mb-1">
+                Download Backup JSON
               </h2>
-              <p className="text-sm text-gray-500 leading-relaxed mb-6">
-                Export all backend collections into one structured <code>.json</code> file for safe storage or migration.
+              <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Export all backend collections (including your database Resume
+                PDF if saved) into one portable <code>.json</code> snapshot.
               </p>
 
-              <div className="grid grid-cols-3 gap-2.5 mb-6">
-                <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-center">
-                  <p className="text-xs text-gray-500">Contacts</p>
-                  <p className="text-lg font-bold text-gray-800">{contacts.length}</p>
+              <div className="grid grid-cols-4 gap-2 mb-4">
+                <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 text-center">
+                  <p className="text-[11px] text-slate-500">Contacts</p>
+                  <p className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">
+                    {loading ? "—" : contacts.length}
+                  </p>
                 </div>
-                <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-center">
-                  <p className="text-xs text-gray-500">Experiences</p>
-                  <p className="text-lg font-bold text-gray-800">{experiences.length}</p>
+                <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 text-center">
+                  <p className="text-[11px] text-slate-500">Experiences</p>
+                  <p className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">
+                    {loading ? "—" : experiences.length}
+                  </p>
                 </div>
-                <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-center">
-                  <p className="text-xs text-gray-500">Projects</p>
-                  <p className="text-lg font-bold text-gray-800">{projects.length}</p>
+                <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 text-center">
+                  <p className="text-[11px] text-slate-500">Projects</p>
+                  <p className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">
+                    {loading ? "—" : projects.length}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 text-center">
+                  <p className="text-[11px] text-slate-500">PDF</p>
+                  <p className="text-base font-semibold text-slate-900 mt-0.5 tabular-nums">
+                    {loading ? "—" : resumeMeta ? 1 : 0}
+                  </p>
                 </div>
               </div>
             </div>
@@ -484,39 +721,36 @@ export default function Backup() {
               type="button"
               onClick={handleDownloadJson}
               disabled={loading || downloading}
-              className="w-full inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:via-indigo-700 hover:to-blue-800 text-white font-semibold py-3.5 px-5 rounded-2xl shadow-lg shadow-blue-600/25 hover:shadow-xl hover:shadow-blue-600/30 active:scale-[0.99] transition-all disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium py-2.5 px-4 rounded-lg shadow-xs transition-colors disabled:opacity-60"
             >
-              <FaDownload className={downloading ? "animate-bounce" : ""} />
-              <span>{downloading ? "Generating Backup..." : "Download Backup (.json)"}</span>
+              <Download className={`w-4 h-4 ${downloading ? "animate-bounce" : ""}`} />
+              <span>
+                {downloading ? "Generating Backup..." : "Download Backup (.json)"}
+              </span>
             </button>
-          </div>
+          </section>
 
-          {/* Upload Card */}
-          <div className="relative overflow-hidden bg-white/95 backdrop-blur-sm rounded-3xl shadow-xl border border-gray-100 p-6 sm:p-8 flex flex-col justify-between">
-            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500" />
-            <div className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full bg-indigo-500/10 blur-2xl" />
-
+          {/* Restore JSON Card */}
+          <section className="bg-white border border-slate-200/90 rounded-xl shadow-xs p-5 flex flex-col justify-between">
             <div>
-              <div className="flex items-center justify-between gap-2 mb-4">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-100">
-                  <FaUpload className="text-xs" />
-                  <span>Restore • Replace</span>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200">
+                  <Upload className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Restore · Replace</span>
                 </span>
                 {importFileName && (
-                  <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 truncate max-w-[180px]">
+                  <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/80 truncate max-w-[180px]">
                     {importFileName}
                   </span>
                 )}
               </div>
 
-              <h2 className="text-xl font-bold text-gray-900 mb-2 flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                  <FaUpload />
-                </span>
-                <span>Upload Backup JSON</span>
+              <h2 className="text-base font-semibold text-slate-900 mb-1">
+                Upload Backup JSON
               </h2>
-              <p className="text-sm text-gray-500 leading-relaxed mb-5">
-                Drop or select a backup <code>.json</code> file to replace old backend data with the new JSON.
+              <p className="text-xs text-slate-500 leading-relaxed mb-4">
+                Drop or select a backup <code>.json</code> snapshot to replace
+                existing backend data across selected collections.
               </p>
 
               <label
@@ -526,22 +760,25 @@ export default function Backup() {
                 }}
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={handleDrop}
-                className={`flex flex-col items-center justify-center border-2 border-dashed rounded-2xl p-6 cursor-pointer transition-all mb-4 ${
+                className={`flex flex-col items-center justify-center border border-dashed rounded-xl p-4 cursor-pointer transition-all ${
                   isDragging
-                    ? "border-indigo-600 bg-indigo-50/70 scale-[1.01]"
-                    : "border-gray-300 hover:border-indigo-500 bg-slate-50/70 hover:bg-indigo-50/30"
+                    ? "border-slate-900 bg-slate-100/80"
+                    : "border-slate-300 hover:border-slate-400 bg-slate-50/60 hover:bg-slate-50"
                 }`}
               >
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center shadow-md mb-3">
-                  <FaUpload className="text-lg" />
+                <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center mb-2">
+                  <Upload className="w-4 h-4" />
                 </div>
-                <span className="text-sm font-semibold text-gray-800 text-center">
-                  {importFileName ? `Selected: ${importFileName}` : "Drop backup JSON here or click to browse"}
+                <span className="text-xs sm:text-sm font-medium text-slate-800 text-center">
+                  {importFileName
+                    ? `Selected: ${importFileName}`
+                    : "Drop backup JSON here or click to browse"}
                 </span>
-                <span className="text-xs text-gray-400 mt-1">
+                <span className="text-[11px] text-slate-400 mt-0.5">
                   Accepts portfolio-backup-*.json
                 </span>
                 <input
+                  ref={jsonInputRef}
                   type="file"
                   accept=".json,application/json"
                   onChange={handleFileSelect}
@@ -550,30 +787,30 @@ export default function Backup() {
               </label>
 
               {importData && (
-                <div className="space-y-4 bg-slate-50/90 border border-slate-200 rounded-2xl p-4">
+                <div className="mt-3 space-y-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-gray-600">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
                       Sections to replace
                     </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                      <FaExclamationTriangle className="text-[10px]" />
-                      Overwrites old data
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-md">
+                      <AlertTriangle className="w-3 h-3" />
+                      <span>Overwrites old data</span>
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2">
                     {sectionItems.map((sec) => {
                       const checked = restoreSections[sec.key];
                       return (
                         <label
                           key={sec.key}
-                          className={`flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
+                          className={`flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
                             checked
-                              ? "bg-white border-indigo-400 text-indigo-700 shadow-sm"
-                              : "bg-slate-100/70 border-gray-200 text-gray-500"
+                              ? "bg-white border-slate-400 text-slate-900 shadow-xs"
+                              : "bg-slate-100/70 border-slate-200 text-slate-500"
                           }`}
                         >
-                          <span className="inline-flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5">
                             <input
                               type="checkbox"
                               checked={checked}
@@ -583,11 +820,11 @@ export default function Backup() {
                                   [sec.key]: e.target.checked,
                                 }))
                               }
-                              className="rounded text-indigo-600 focus:ring-indigo-500"
+                              className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
                             />
                             <span>{sec.label}</span>
                           </span>
-                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 tabular-nums text-[11px]">
                             {sec.count}
                           </span>
                         </label>
@@ -597,21 +834,396 @@ export default function Backup() {
 
                   <button
                     type="button"
-                    onClick={handleUploadAndReplace}
+                    onClick={requestUploadAndReplace}
                     disabled={restoring}
-                    className="w-full inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-700 hover:via-purple-700 hover:to-indigo-800 text-white font-semibold py-3 px-4 rounded-xl shadow-lg shadow-indigo-600/25 hover:shadow-xl active:scale-[0.99] transition-all disabled:opacity-60"
+                    className="w-full inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium py-2 px-4 rounded-lg shadow-xs transition-colors disabled:opacity-60"
                   >
-                    <FaUpload className={restoring ? "animate-bounce" : ""} />
+                    <Upload className={`w-4 h-4 ${restoring ? "animate-bounce" : ""}`} />
                     <span>
-                      {restoring ? "Replacing Backend Data..." : "Upload & Replace Backend Data"}
+                      {restoring
+                        ? "Replacing Backend Data..."
+                        : "Upload & Replace Backend Data"}
                     </span>
                   </button>
                 </div>
               )}
             </div>
-          </div>
+          </section>
         </div>
       </div>
+
+      {/* Resume Popup Modal (Simple Upload, View & Delete) */}
+      {isResumeModalOpen && (
+        <div className="fixed inset-0 z-[9990] flex items-center justify-center p-4">
+          <div
+            onClick={() => {
+              if (!uploadingPdf) {
+                setIsResumeModalOpen(false);
+                setConfirmDeletePdfInline(false);
+              }
+            }}
+            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+          />
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Resume PDF Manager"
+            className="relative z-10 w-full max-w-lg bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-semibold text-slate-900 truncate">
+                      Resume PDF
+                    </h3>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                        resumeMeta
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200/80"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>{resumeMeta ? "Database Active" : "Not Uploaded"}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={uploadingPdf}
+                onClick={() => {
+                  setIsResumeModalOpen(false);
+                  setConfirmDeletePdfInline(false);
+                }}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 space-y-4 bg-white">
+              {/* Current Active Resume Card */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                  Active File
+                </p>
+                {resumeMeta ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">
+                          {resumeMeta.filename}
+                        </p>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {formatBytes(resumeMeta.size)}
+                          {resumeMeta.updatedAt
+                            ? ` · Updated ${new Date(resumeMeta.updatedAt).toLocaleString()}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-lg bg-slate-200 text-slate-600 flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800">
+                        No PDF in backend database
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Upload a PDF below to store it in MongoDB via API
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Upload / Replace PDF Dropzone */}
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsPdfDragging(true);
+                }}
+                onDragLeave={() => setIsPdfDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsPdfDragging(false);
+                  handleUploadPdfFile(e.dataTransfer.files?.[0]);
+                }}
+                className={`flex flex-col items-center justify-center border border-dashed rounded-xl p-6 cursor-pointer transition-all ${
+                  isPdfDragging
+                    ? "border-slate-900 bg-slate-100/80"
+                    : "border-slate-300 hover:border-slate-400 bg-slate-50/60 hover:bg-slate-50"
+                }`}
+              >
+                <div className="w-10 h-10 rounded-lg bg-slate-900 text-white flex items-center justify-center mb-2.5">
+                  <Upload
+                    className={`w-4 h-4 ${uploadingPdf ? "animate-bounce" : ""}`}
+                  />
+                </div>
+                <span className="text-sm font-medium text-slate-800 text-center">
+                  {uploadingPdf
+                    ? "Uploading & replacing PDF..."
+                    : resumeMeta
+                      ? "Upload new PDF to replace current"
+                      : "Drop PDF here or click to upload"}
+                </span>
+                <span className="text-xs text-slate-400 mt-1">
+                  PDF only · Max 10 MB · Replaces older DB PDF
+                </span>
+                <input
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  disabled={uploadingPdf}
+                  onChange={(e) => {
+                    handleUploadPdfFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                  className="hidden"
+                />
+              </label>
+
+              {/* Inline Delete Confirmation */}
+              {resumeMeta && confirmDeletePdfInline && (
+                <div className="bg-red-50 border border-red-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs text-red-800 font-medium">
+                    Remove resume PDF from backend database?
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeletePdfInline(false)}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={executeDeleteDbPdf}
+                      className="px-3 py-1.5 text-xs font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg"
+                    >
+                      Confirm Delete
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer: View, Download & Delete */}
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                {resumeMeta && !confirmDeletePdfInline && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeletePdfInline(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 border border-red-200 bg-white rounded-lg transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!resumeMeta}
+                  onClick={handleDownloadActivePdf}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </button>
+
+                {loadingPreview ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg opacity-60"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Loading...</span>
+                  </button>
+                ) : !pdfPreviewUrl ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg opacity-50 cursor-not-allowed"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>View PDF</span>
+                  </button>
+                ) : (
+                  <a
+                    href={pdfPreviewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-xs transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>View PDF</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Restore Confirmation Modal */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-[9995] flex items-center justify-center p-4">
+          <div
+            onClick={() => !restoring && setConfirmAction(null)}
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+          />
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={confirmAction.title}
+            className="relative z-10 w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-xl p-6"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 border bg-amber-50 border-amber-100 text-amber-600">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-semibold text-slate-900">
+                  {confirmAction.title}
+                </h3>
+                <p className="text-sm text-slate-500 mt-1">
+                  {confirmAction.description}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={restoring}
+                onClick={() => setConfirmAction(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={restoring}
+                onClick={executeUploadAndReplace}
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-60"
+              >
+                <span>{confirmAction.confirmLabel}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Clear All Data Confirmation Modal */}
+      {isClearAllModalOpen && (
+        <div className="fixed inset-0 z-[9995] flex items-center justify-center p-4">
+          <div
+            onClick={() => {
+              if (!clearingAll) {
+                setIsClearAllModalOpen(false);
+                setClearConfirmText("");
+              }
+            }}
+            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+          />
+
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Clear all backend data"
+            className="relative z-10 w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-xl p-6"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 border bg-red-50 border-red-100 text-red-600">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-base font-semibold text-slate-900">
+                  Clear all backend data?
+                </h3>
+                <p className="text-sm text-slate-500 mt-1">
+                  This will permanently delete all {totalRecords} stored items
+                  across Contacts ({contacts.length}), Experiences (
+                  {experiences.length}), Projects ({projects.length}), and
+                  Resume PDF ({resumeMeta ? 1 : 0}).
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label
+                htmlFor="clear-all-confirm-input"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                Type <span className="font-semibold text-red-600">Delete</span>{" "}
+                to confirm
+              </label>
+              <input
+                id="clear-all-confirm-input"
+                type="text"
+                autoFocus
+                disabled={clearingAll}
+                value={clearConfirmText}
+                onChange={(e) => setClearConfirmText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    clearConfirmText.trim() === "Delete" &&
+                    !clearingAll
+                  ) {
+                    executeClearAllData();
+                  }
+                }}
+                placeholder="Delete"
+                className="w-full px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-500/15 transition-all"
+              />
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={clearingAll}
+                onClick={() => {
+                  setIsClearAllModalOpen(false);
+                  setClearConfirmText("");
+                }}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={clearConfirmText.trim() !== "Delete" || clearingAll}
+                onClick={executeClearAllData}
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{clearingAll ? "Deleting..." : "Delete All Data"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
