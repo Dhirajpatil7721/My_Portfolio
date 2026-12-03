@@ -300,4 +300,190 @@ router.delete("/project/:id", async (req, res) => {
 });
 
 
+/* ------------------------- BACKUP & RESTORE ROUTES ------------------------- */
+
+const buildContactPayload = (item = {}) => ({
+  name: typeof item.name === "string" ? item.name.trim() : "",
+  email: typeof item.email === "string" ? item.email.trim() : "",
+  company: typeof item.company === "string" ? item.company.trim() : "",
+  subject: typeof item.subject === "string" ? item.subject.trim() : "",
+  message: typeof item.message === "string" ? item.message.trim() : "",
+});
+
+const buildProjectPayload = (item = {}) => ({
+  ico: typeof item.ico === "string" ? item.ico : "",
+  title: typeof item.title === "string" ? item.title.trim() : "",
+  description: typeof item.description === "string" ? item.description : "",
+  git: typeof item.git === "string" ? item.git : "",
+  host: typeof item.host === "string" ? item.host : "",
+  android: typeof item.android === "string" ? item.android : "",
+  ios: typeof item.ios === "string" ? item.ios : "",
+});
+
+// GET: Export entire backend database as JSON
+router.get("/backup", async (req, res) => {
+  try {
+    const [contacts, rawExperiences, projects] = await Promise.all([
+      Contact.find().lean(),
+      Experience.find().lean(),
+      Project.find().lean(),
+    ]);
+
+    const experiences = rawExperiences.map((obj) => {
+      const duration = calculateExperienceDuration(obj.startDate, obj.endDate);
+      if (duration && duration.isValidOrder) {
+        return {
+          ...obj,
+          exp: duration.formatted,
+          totalMonths: duration.totalMonths,
+        };
+      }
+      return obj;
+    });
+
+    res.status(200).json({
+      success: true,
+      exportedAt: new Date().toISOString(),
+      version: 1,
+      counts: {
+        contacts: contacts.length,
+        experiences: experiences.length,
+        projects: projects.length,
+      },
+      contacts,
+      experiences,
+      projects,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Backup export failed", error: err.message });
+  }
+});
+
+// POST: Replace backend collections with uploaded backup JSON
+router.post("/backup/restore", async (req, res) => {
+  try {
+    const { contacts, experiences, projects, sections } = req.body || {};
+
+    const replaceContacts =
+      Array.isArray(contacts) && (!sections || sections.contacts !== false);
+    const replaceExperiences =
+      Array.isArray(experiences) && (!sections || sections.experiences !== false);
+    const replaceProjects =
+      Array.isArray(projects) && (!sections || sections.projects !== false);
+
+    if (!replaceContacts && !replaceExperiences && !replaceProjects) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid backup arrays provided to restore.",
+      });
+    }
+
+    const preparedContacts = [];
+    if (replaceContacts) {
+      for (let i = 0; i < contacts.length; i += 1) {
+        const doc = buildContactPayload(contacts[i]);
+        const validationError = new Contact(doc).validateSync();
+        if (validationError) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid contact at index ${i}: ${validationError.message}`,
+          });
+        }
+        preparedContacts.push(doc);
+      }
+    }
+
+    const preparedExperiences = [];
+    if (replaceExperiences) {
+      for (let i = 0; i < experiences.length; i += 1) {
+        const { payload, error } = buildExperiencePayload(experiences[i] || {});
+        if (error) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid experience at index ${i}: ${error}`,
+          });
+        }
+        const validationError = new Experience(payload).validateSync();
+        if (validationError) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid experience at index ${i}: ${validationError.message}`,
+          });
+        }
+        preparedExperiences.push(payload);
+      }
+    }
+
+    const preparedProjects = [];
+    if (replaceProjects) {
+      for (let i = 0; i < projects.length; i += 1) {
+        const doc = buildProjectPayload(projects[i]);
+        const validationError = new Project(doc).validateSync();
+        if (validationError) {
+          return res.status(400).json({
+            success: false,
+            message: `Invalid project at index ${i}: ${validationError.message}`,
+          });
+        }
+        preparedProjects.push(doc);
+      }
+    }
+
+    // Snapshot existing data so we can restore if an insert fails
+    const snapshots = {};
+    if (replaceContacts) snapshots.contacts = await Contact.find().lean();
+    if (replaceExperiences) snapshots.experiences = await Experience.find().lean();
+    if (replaceProjects) snapshots.projects = await Project.find().lean();
+
+    try {
+      if (replaceContacts) {
+        await Contact.deleteMany({});
+        if (preparedContacts.length > 0) {
+          await Contact.insertMany(preparedContacts);
+        }
+      }
+      if (replaceExperiences) {
+        await Experience.deleteMany({});
+        if (preparedExperiences.length > 0) {
+          await Experience.insertMany(preparedExperiences);
+        }
+      }
+      if (replaceProjects) {
+        await Project.deleteMany({});
+        if (preparedProjects.length > 0) {
+          await Project.insertMany(preparedProjects);
+        }
+      }
+    } catch (writeErr) {
+      // Best-effort rollback
+      if (snapshots.contacts) {
+        await Contact.deleteMany({});
+        if (snapshots.contacts.length > 0) await Contact.insertMany(snapshots.contacts);
+      }
+      if (snapshots.experiences) {
+        await Experience.deleteMany({});
+        if (snapshots.experiences.length > 0) await Experience.insertMany(snapshots.experiences);
+      }
+      if (snapshots.projects) {
+        await Project.deleteMany({});
+        if (snapshots.projects.length > 0) await Project.insertMany(snapshots.projects);
+      }
+      throw writeErr;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Backup restored successfully",
+      counts: {
+        contacts: replaceContacts ? preparedContacts.length : undefined,
+        experiences: replaceExperiences ? preparedExperiences.length : undefined,
+        projects: replaceProjects ? preparedProjects.length : undefined,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: "Backup restore failed", error: err.message });
+  }
+});
+
+
 module.exports = router;

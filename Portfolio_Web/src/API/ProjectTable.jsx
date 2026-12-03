@@ -226,7 +226,6 @@
 
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Projectadd from "./Projectadd";
 import ProjectUpdate from "./ProjectUpdate";
@@ -319,46 +318,8 @@ const ProjectTable = () => {
 
     return (
         <>
-            {/* Admin Sub Navbar */}
-            <div className="fixed top-16 left-0 right-0 z-40 bg-white/80 backdrop-blur-sm">
-                <div className="max-w-4xl mx-auto px-4 mt-4">
-                    <div className="flex items-center justify-center h-14">
-                        {/* Navigation with dots - Centered */}
-                        <div className="flex items-center space-x-12">
-                            <Link
-                                to="/getinfo"
-                                className="flex items-center space-x-2 text-gray-500 hover:text-blue-600 transition-all duration-300 group"
-                            >
-                                <span className="w-2 h-2 rounded-full bg-gray-400 group-hover:bg-blue-600 group-hover:scale-125 transition-all duration-300"></span>
-                                <span className="text-sm font-medium uppercase tracking-wider">Get Info</span>
-                            </Link>
-
-                            <Link
-                                to="/expitable"
-                                className="flex items-center space-x-2 text-gray-500 hover:text-blue-600 transition-all duration-300 group"
-                            >
-                                <span className="w-2 h-2 rounded-full bg-gray-400 group-hover:bg-blue-600 group-hover:scale-125 transition-all duration-300"></span>
-                                <span className="text-sm font-medium uppercase tracking-wider">Experience</span>
-                            </Link>
-
-                            <Link
-                                to="/projecttable"
-                                className="flex items-center space-x-2 text-blue-600 font-medium relative"
-                            >
-                                <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
-                                <span className="text-sm font-medium uppercase tracking-wider">Projects</span>
-                                <span className="absolute -bottom-1 left-0 right-0 h-0.5 bg-blue-600 rounded-full"></span>
-                            </Link>
-                        </div>
-                    </div>
-
-                    {/* Only HR Line - No box, just a line */}
-                    <hr className="border-t border-gray-200 w-full" />
-                </div>
-            </div>
-
             {/* Main Content */}
-            <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 py-8 px-4 sm:px-6 lg:px-8 mt-28">
+            <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 py-8 px-4 sm:px-6 lg:px-8 mt-16">
                 <ToastContainer
                     position="top-right"
                     autoClose={3000}

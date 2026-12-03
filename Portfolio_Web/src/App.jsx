@@ -8,32 +8,34 @@ import Experience from './Pages/Experience'
 import Certifications from './Pages/Certifications'
 import Contact from './Pages/Contact'
 import Getinfo from './API/Getinfo'
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom'
-import Expi from './API/ProjectTable'
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
 import Projectadd from './API/Projectadd'
 import ProjectTable from './API/ProjectTable'
 import ProjectUpdate from './API/ProjectUpdate'
 
-import ExpiTabe from '../src/API/ExpiTabe'
-import ExpiAdd from '../src/API/ExpiAdd'
-import ExpiUpdate from '../src/API/ExpiUpdate'
+import ExpiTabe from './API/ExpiTabe'
+import ExpiAdd from './API/ExpiAdd'
+import ExpiUpdate from './API/ExpiUpdate'
+import AdminPanel from './API/AdminPanel'
+import AdminGuard from './API/AdminGuard'
+import AdminAuthProvider from './API/AdminAuthProvider'
+import Backup from './API/Backup'
 
 // Wrapper to use hooks outside Router
 function AppWrapper() {
   return (
     <Router>
-      <App />
+      <AdminAuthProvider>
+        <App />
+      </AdminAuthProvider>
     </Router>
   );
 }
 
 function App() {
-  const location = useLocation();
-  const hideLayout = location.pathname === "/getinfo";
-
   return (
     <>
-      {!hideLayout && <Nav />}
+      <Nav />
       <Routes>
         <Route path='/' element={<Home />} />
         <Route path='/about' element={<About />} />
@@ -42,21 +44,20 @@ function App() {
         <Route path='/certifications' element={<Certifications />} />
         <Route path='/contact' element={<Contact />} />
 
-        <Route path='/getinfo' element={<Getinfo />} />
+        <Route path='/admin' element={<AdminPanel />} />
 
-        <Route path='/expitable' element={<ExpiTabe />} />
-        <Route path='/expiadd' element={<ExpiAdd />} />
-        <Route path='/expiupdate' element={<ExpiUpdate />} />
+        <Route path='/getinfo' element={<AdminGuard><Getinfo /></AdminGuard>} />
 
+        <Route path='/expitable' element={<AdminGuard><ExpiTabe /></AdminGuard>} />
+        <Route path='/expiadd' element={<AdminGuard><ExpiAdd /></AdminGuard>} />
+        <Route path='/expiupdate' element={<AdminGuard><ExpiUpdate /></AdminGuard>} />
 
-
-        <Route path='/projecttable' element={<ProjectTable />} />
-        <Route path='/projectadd' element={<Projectadd />} />
-        <Route path='/projectupdate' element={<ProjectUpdate/>} />
-
-
+        <Route path='/projecttable' element={<AdminGuard><ProjectTable /></AdminGuard>} />
+        <Route path='/projectadd' element={<AdminGuard><Projectadd /></AdminGuard>} />
+        <Route path='/projectupdate' element={<AdminGuard><ProjectUpdate /></AdminGuard>} />
+        <Route path='/backup' element={<AdminGuard><Backup /></AdminGuard>} />
       </Routes>
-      {!hideLayout && <Footer />}
+      <Footer />
     </>
   );
 }

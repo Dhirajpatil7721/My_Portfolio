@@ -7,7 +7,7 @@
 // const app = express();
 
 // // Middleware
-// app.use(express.json());
+// app.use(express.json({ limit: "10mb" }));
 // app.use(cors());
 
 // // Connect to Database
@@ -55,7 +55,7 @@ app.use(
   })
 );
 
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 
 connectDB(); // connect to MongoDB
 

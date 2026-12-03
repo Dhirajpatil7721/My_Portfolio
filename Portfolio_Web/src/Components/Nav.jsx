@@ -56,21 +56,25 @@
 
 
 
-import { useState, useEffect } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useState, useEffect, useContext } from "react";
+import { Link, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Menu, X } from "lucide-react";
+import { Menu, X, Lock } from "lucide-react";
 import logo1 from "../assets/logo1.png";
 import logo2 from "../assets/logo2.png";
+import { AdminAuthContext, isAdminRoute } from "../API/adminAuth";
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const { isAuthenticated, lock } = useContext(AdminAuthContext);
 
   const isHome = location.pathname === "/";
   const isTransparent = isHome && !scrolled;
+  const showAdminNav = isAdminRoute(location.pathname) && isAuthenticated;
 
   // Handle scroll effect
   useEffect(() => {
@@ -123,6 +127,38 @@ export default function Navbar() {
     { path: "/certifications", label: "Certifications" },
     { path: "/contact", label: "Contact" }
   ];
+
+  const adminTabs = [
+    { key: "getinfo", label: "Get Info", path: "/getinfo" },
+    { key: "experience", label: "Experience", path: "/expitable" },
+    { key: "projects", label: "Projects", path: "/projecttable" },
+    { key: "backup", label: "Backup", path: "/backup" }
+  ];
+
+  const getActiveAdminTab = () => {
+    if (location.pathname === "/admin") {
+      const tab = searchParams.get("tab");
+      return tab === "experience" || tab === "projects" || tab === "backup" ? tab : "getinfo";
+    }
+    if (location.pathname.startsWith("/expi")) return "experience";
+    if (location.pathname.startsWith("/project")) return "projects";
+    if (location.pathname === "/backup") return "backup";
+    return "getinfo";
+  };
+
+  const activeAdminTab = getActiveAdminTab();
+
+  const handleAdminTabClick = (tab) => {
+    setIsOpen(false);
+    const target = location.pathname === "/admin" ? `/admin?tab=${tab.key}` : tab.path;
+    navigate(target);
+    window.scrollTo(0, 0);
+  };
+
+  const handleAdminLock = () => {
+    setIsOpen(false);
+    lock();
+  };
 
   const handleNavClick = (path) => {
     setIsOpen(false);
@@ -192,47 +228,91 @@ export default function Navbar() {
 
             {/* Desktop Navigation */}
             <div className="hidden md:flex items-center gap-0.5 lg:gap-1.5 xl:gap-2">
-              {navItems.map((item) => (
-                <motion.div
-                  key={item.path}
-                  whileHover={{ y: -2 }}
-                  whileTap={{ scale: 0.95 }}
-                  className="relative"
-                >
-                  <Link
-                    to={item.path}
-                    onClick={() => {
-                      window.scrollTo(0, 0);
-                    }}
-                    className={`whitespace-nowrap flex items-center px-2 lg:px-3.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium transition-all duration-300 ${
-                      isTransparent
-                        ? location.pathname === item.path
-                          ? "text-cyan-300"
-                          : "text-white hover:text-cyan-300"
-                        : location.pathname === item.path
-                          ? "text-blue-600"
-                          : "text-black hover:text-blue-600"
-                    }`}
+              {showAdminNav ? (
+                <div className="flex items-center space-x-3 lg:space-x-6">
+                  {adminTabs.map((tab) => {
+                    const isActive = activeAdminTab === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => handleAdminTabClick(tab)}
+                        className={`flex items-center space-x-2 relative px-3 py-1.5 rounded-lg transition-all duration-300 group ${
+                          isActive
+                            ? "text-blue-600 font-semibold bg-blue-50/70"
+                            : "text-gray-600 hover:text-blue-600 hover:bg-slate-100/70"
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full transition-all duration-300 ${
+                            isActive
+                              ? "bg-blue-600 shadow-[0_0_8px_rgba(37,99,235,0.7)] animate-pulse"
+                              : "bg-gray-400 group-hover:bg-blue-600 group-hover:scale-125"
+                          }`}
+                        />
+                        <span className="text-xs lg:text-sm uppercase tracking-wider whitespace-nowrap">
+                          {tab.label}
+                        </span>
+                        {isActive && (
+                          <span className="absolute -bottom-1 left-3 right-3 h-0.5 bg-gradient-to-r from-blue-600 to-cyan-500 rounded-full" />
+                        )}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={handleAdminLock}
+                    title="Lock Admin Panel"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-red-600 bg-slate-100 hover:bg-red-50 border border-gray-200 hover:border-red-200 px-3.5 py-1.5 rounded-xl shadow-sm transition-all duration-200"
                   >
-                    {item.label}
-                  </Link>
-                  
-                  {/* Active indicator */}
-                  {location.pathname === item.path && (
-                    <motion.div
-                      layoutId="activeNav"
-                      className={`absolute -bottom-1 left-2 right-2 h-0.5 rounded-full ${
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Lock</span>
+                  </button>
+                </div>
+              ) : (
+                navItems.map((item) => (
+                  <motion.div
+                    key={item.path}
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.95 }}
+                    className="relative"
+                  >
+                    <Link
+                      to={item.path}
+                      onClick={() => {
+                        window.scrollTo(0, 0);
+                      }}
+                      className={`whitespace-nowrap flex items-center px-2 lg:px-3.5 py-1.5 rounded-lg text-xs lg:text-sm font-medium transition-all duration-300 ${
                         isTransparent
-                          ? "bg-gradient-to-r from-cyan-400 to-white"
-                          : "bg-gradient-to-r from-blue-600 to-cyan-500"
+                          ? location.pathname === item.path
+                            ? "text-cyan-300"
+                            : "text-white hover:text-cyan-300"
+                          : location.pathname === item.path
+                            ? "text-blue-600"
+                            : "text-black hover:text-blue-600"
                       }`}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.3 }}
-                    />
-                  )}
-                </motion.div>
-              ))}
+                    >
+                      {item.label}
+                    </Link>
+                    
+                    {/* Active indicator */}
+                    {location.pathname === item.path && (
+                      <motion.div
+                        layoutId="activeNav"
+                        className={`absolute -bottom-1 left-2 right-2 h-0.5 rounded-full ${
+                          isTransparent
+                            ? "bg-gradient-to-r from-cyan-400 to-white"
+                            : "bg-gradient-to-r from-blue-600 to-cyan-500"
+                        }`}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ duration: 0.3 }}
+                      />
+                    )}
+                  </motion.div>
+                ))
+              )}
             </div>
 
             {/* Mobile Menu Button */}
@@ -285,38 +365,82 @@ export default function Navbar() {
                 }`}
               >
                 <div className="py-2 max-h-[calc(100dvh-5.5rem)] overflow-y-auto">
-                  {navItems.map((item) => {
-                    const isActive = location.pathname === item.path;
-                    return (
-                      <motion.div
-                        key={item.path}
-                        variants={mobileItemVariants}
-                        className="px-2 py-0.5"
-                      >
-                        <button
-                          onClick={() => handleNavClick(item.path)}
-                          className={`w-full flex items-center justify-between px-4 py-2.5 rounded-xl transition-all duration-200 ${
-                            isTransparent
-                              ? isActive
-                                ? "bg-gradient-to-r from-cyan-500/20 to-purple-500/20 text-cyan-300 border border-cyan-400/30 font-semibold"
-                                : "text-slate-200 hover:bg-white/10"
-                              : isActive
-                                ? "bg-gradient-to-r from-blue-50 to-cyan-50 text-blue-600 border border-blue-200/60 font-semibold"
-                                : "text-slate-700 hover:bg-slate-100"
-                          }`}
-                        >
-                          <span className="text-sm sm:text-base">{item.label}</span>
-                          {isActive && (
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                isTransparent ? "bg-cyan-400" : "bg-blue-600"
+                  {showAdminNav ? (
+                    <>
+                      {adminTabs.map((tab) => {
+                        const isActive = activeAdminTab === tab.key;
+                        return (
+                          <motion.div
+                            key={tab.key}
+                            variants={mobileItemVariants}
+                            className="px-2 py-0.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleAdminTabClick(tab)}
+                              className={`w-full flex items-center justify-between px-4 py-2.5 rounded-xl transition-all duration-200 ${
+                                isActive
+                                  ? "bg-gradient-to-r from-blue-50 to-cyan-50 text-blue-600 border border-blue-200/60 font-semibold"
+                                  : "text-slate-700 hover:bg-slate-100"
                               }`}
-                            />
-                          )}
+                            >
+                              <span className="text-sm sm:text-base uppercase tracking-wider">
+                                {tab.label}
+                              </span>
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  isActive ? "bg-blue-600" : "bg-gray-400"
+                                }`}
+                              />
+                            </button>
+                          </motion.div>
+                        );
+                      })}
+                      <motion.div variants={mobileItemVariants} className="px-2 py-0.5">
+                        <button
+                          type="button"
+                          onClick={handleAdminLock}
+                          className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-red-600 hover:bg-red-50 transition-all duration-200 font-medium"
+                        >
+                          <span className="text-sm sm:text-base">Lock Admin</span>
+                          <Lock className="w-4 h-4" />
                         </button>
                       </motion.div>
-                    );
-                  })}
+                    </>
+                  ) : (
+                    navItems.map((item) => {
+                      const isActive = location.pathname === item.path;
+                      return (
+                        <motion.div
+                          key={item.path}
+                          variants={mobileItemVariants}
+                          className="px-2 py-0.5"
+                        >
+                          <button
+                            onClick={() => handleNavClick(item.path)}
+                            className={`w-full flex items-center justify-between px-4 py-2.5 rounded-xl transition-all duration-200 ${
+                              isTransparent
+                                ? isActive
+                                  ? "bg-gradient-to-r from-cyan-500/20 to-purple-500/20 text-cyan-300 border border-cyan-400/30 font-semibold"
+                                  : "text-slate-200 hover:bg-white/10"
+                                : isActive
+                                  ? "bg-gradient-to-r from-blue-50 to-cyan-50 text-blue-600 border border-blue-200/60 font-semibold"
+                                  : "text-slate-700 hover:bg-slate-100"
+                            }`}
+                          >
+                            <span className="text-sm sm:text-base">{item.label}</span>
+                            {isActive && (
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  isTransparent ? "bg-cyan-400" : "bg-blue-600"
+                                }`}
+                              />
+                            )}
+                          </button>
+                        </motion.div>
+                      );
+                    })
+                  )}
                 </div>
 
                 {/* Mobile menu footer */}

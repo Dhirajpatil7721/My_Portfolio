@@ -287,7 +287,7 @@ import ExpiAdd from "../API/ExpiAdd";
 import ExpiUpdate from "../API/ExpiUpdate";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
     FaBriefcase,
@@ -404,7 +404,7 @@ const ExpiTabe = () => {
     };
 
     if (loading) return (
-        <div className="flex justify-center items-center h-64 mt-32">
+        <div className="flex justify-center items-center h-64 mt-24">
             <div className="relative">
                 <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-blue-600"></div>
                 <div className="absolute inset-0 flex items-center justify-center">
@@ -415,7 +415,7 @@ const ExpiTabe = () => {
     );
 
     if (error) return (
-        <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg mt-32 max-w-4xl mx-auto" role="alert">
+        <div className="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded-lg mt-24 max-w-4xl mx-auto" role="alert">
             <p className="font-bold">Error</p>
             <p>{error}</p>
         </div>
@@ -423,51 +423,8 @@ const ExpiTabe = () => {
 
     return (
         <>
-            {/* Original Navbar - Your existing navbar component would go here */}
-            {/* This is where your original navbar component should be placed */}
-
-            {/* Admin Sub Navbar */}
-            <div className="fixed top-16 left-0 right-0 z-40">
-                <div className="max-w-4xl mx-auto px-4">
-                    <div className="flex items-center justify-center h-12 mt-8">
-                        {/* Navigation with dots - Centered */}
-                        <div className="flex items-center space-x-10 ">
-                            <Link
-                                to="/getinfo"
-                                className="flex items-center space-x-2 text-gray-600 hover:text-blue-600 transition-all duration-300 group"
-                            >
-                                <span className="w-1.5 h-1.5 rounded-full bg-gray-400 group-hover:bg-blue-600 group-hover:scale-125 transition-all duration-300"></span>
-                                <span className="text-xs font-medium uppercase tracking-wider">Get Info</span>
-                            </Link>
-
-                            <Link
-                                to="/expitable"
-                                className="flex items-center space-x-2 text-blue-600 font-medium relative"
-                            >
-                                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
-                                <span className="text-xs font-medium uppercase tracking-wider">Experience</span>
-                                <span className="absolute -bottom-1 left-0 right-0 h-0.5 bg-blue-600 rounded-full"></span>
-                            </Link>
-
-                            <Link
-                                to="/projecttable"
-                                className="flex items-center space-x-2 text-gray-600 hover:text-blue-600 transition-all duration-300 group"
-                            >
-                                <span className="w-1.5 h-1.5 rounded-full bg-gray-400 group-hover:bg-blue-600 group-hover:scale-125 transition-all duration-300"></span>
-                                <span className="text-xs font-medium uppercase tracking-wider">Projects</span>
-                            </Link>
-
-
-                        </div>
-                    </div>
-
-                    {/* Only HR Line - No box, just a line */}
-                    <hr className="border-t border-gray-200 w-full" />
-                </div>
-            </div>
-
-            {/* Main content with padding for both navbars */}
-            <div className="container mx-auto px-4 py-8 max-w-7xl mt-32">
+            {/* Main content with padding for navbar */}
+            <div className="container mx-auto px-4 py-8 max-w-7xl mt-20">
                 <ToastContainer
                     position="top-right"
                     autoClose={3000}
